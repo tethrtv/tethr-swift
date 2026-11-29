@@ -17,9 +17,11 @@ final class FakeServer: ClientTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var replies: [String: [(Int, String)]]
     private(set) var calls: [Call] = []
+    private let before: [String: @Sendable () -> Void]
 
-    init(_ replies: [String: [(Int, String)]]) {
+    init(_ replies: [String: [(Int, String)]], before: [String: @Sendable () -> Void] = [:]) {
         self.replies = replies
+        self.before = before
     }
 
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
@@ -27,6 +29,7 @@ final class FakeServer: ClientTransport, @unchecked Sendable {
         let parts = (request.path ?? "").split(separator: "?", maxSplits: 1)
         let path = String(parts.first ?? "")
         let query = parts.count > 1 ? String(parts[1]) : ""
+        before["\(request.method.rawValue) \(path)"]?()
         let (status, json) = lock.withLock {
             calls.append(Call(method: request.method.rawValue, path: path, query: query, authorization: request.headerFields[.authorization], body: sent))
             let key = "\(request.method.rawValue) \(path)"
@@ -117,6 +120,76 @@ func signedIn(_ server: FakeServer, access: String = "a1", expiresIn: TimeInterv
     let (tethr, store) = signedIn(server)
     await #expect(throws: TethrError.notSignedIn) { try await tethr.profile() }
     #expect(try store.load() == nil)
+    #expect(await tethr.isSignedIn == false)
+}
+
+func credentials(_ access: String) -> Credentials {
+    Credentials(accessToken: access, refreshToken: "r-\(access)", expiresAt: Date().addingTimeInterval(3600))
+}
+
+@Test func usesTokenAnotherDeviceRefreshed() async throws {
+    let server = FakeServer([
+        "GET /v1/profile": [(401, #"{"code":"not_signed_in","message":"Sign in"}"#), (200, profileJSON)],
+    ])
+    let (tethr, store) = signedIn(server)
+    #expect(await tethr.isSignedIn)
+    try store.save(credentials("a2"))
+    _ = try await tethr.profile()
+    #expect(server.calls.map(\.authorization) == ["Bearer a1", "Bearer a2"])
+}
+
+@Test func rejectedRefreshKeepsTokenAnotherDeviceSaved() async throws {
+    let store = MemoryStore(credentials("a1"))
+    let server = FakeServer(
+        [
+            "GET /v1/profile": [(401, #"{"code":"not_signed_in","message":"Sign in"}"#), (200, profileJSON)],
+            "POST /oauth/token": [(401, #"{"error":"invalid_grant","error_description":"Expired"}"#)],
+        ],
+        before: ["POST /oauth/token": { try? store.save(credentials("a2")) }]
+    )
+    let tethr = Tethr(clientID: "tz_test", serverURL: URL(string: "https://api.example")!, store: store, transport: server)
+    _ = try await tethr.profile()
+    #expect(server.calls.map(\.authorization) == ["Bearer a1", nil, "Bearer a2"])
+    #expect(try store.load()?.accessToken == "a2")
+}
+
+struct UnwritableStore: CredentialStore {
+    struct Refused: Error {}
+
+    func load() -> Credentials? { credentials("a1") }
+    func save(_: Credentials?) throws { throw Refused() }
+}
+
+@Test func refreshedTokenOutlivesFailedSave() async throws {
+    let server = FakeServer([
+        "GET /v1/profile": [(401, #"{"code":"not_signed_in","message":"Sign in"}"#), (200, profileJSON)],
+        "POST /oauth/token": [(200, tokensJSON("a2"))],
+    ])
+    let tethr = Tethr(clientID: "tz_test", serverURL: URL(string: "https://api.example")!, store: UnwritableStore(), transport: server)
+    await #expect(throws: UnwritableStore.Refused.self) { try await tethr.profile() }
+    _ = try await tethr.profile()
+    #expect(server.calls.map(\.authorization) == ["Bearer a1", nil, "Bearer a2"])
+}
+
+@Test func picksUpSignInFromAnotherDevice() async throws {
+    let server = FakeServer(["GET /v1/profile": [(200, profileJSON)]])
+    let store = MemoryStore()
+    let tethr = Tethr(clientID: "tz_test", serverURL: URL(string: "https://api.example")!, store: store, transport: server)
+    #expect(await tethr.isSignedIn == false)
+    try store.save(credentials("a1"))
+    _ = try await tethr.profile()
+    #expect(server.calls.map(\.authorization) == ["Bearer a1"])
+}
+
+@Test func signOutOnAnotherDeviceSignsOut() async throws {
+    let server = FakeServer([
+        "GET /v1/profile": [(401, #"{"code":"not_signed_in","message":"Sign in"}"#)],
+    ])
+    let (tethr, store) = signedIn(server)
+    #expect(await tethr.isSignedIn)
+    try store.save(nil)
+    await #expect(throws: TethrError.notSignedIn) { try await tethr.profile() }
+    #expect(server.calls.map(\.path) == ["/v1/profile"])
     #expect(await tethr.isSignedIn == false)
 }
 
