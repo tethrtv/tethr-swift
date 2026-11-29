@@ -29,13 +29,15 @@ public protocol CredentialStore: Sendable {
 public struct KeychainStore: CredentialStore {
     public var service: String
     public var accessGroup: String?
+    public var synchronizable: Bool
 
-    public init(service: String = "tv.tethr", accessGroup: String? = nil) {
+    public init(service: String = "tv.tethr", accessGroup: String? = nil, synchronizable: Bool = false) {
         self.service = service
         self.accessGroup = accessGroup
+        self.synchronizable = synchronizable
     }
 
-    private var query: [String: Any] {
+    private func query(synchronizable scope: Any? = nil) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -44,10 +46,29 @@ public struct KeychainStore: CredentialStore {
         if let accessGroup {
             query[kSecAttrAccessGroup as String] = accessGroup
         }
+        if let scope {
+            query[kSecAttrSynchronizable as String] = scope
+        }
         return query
     }
 
     public func load() throws -> Credentials? {
+        guard synchronizable else {
+            return try read(query())
+        }
+        if let synced = try read(query(synchronizable: true)) {
+            return synced
+        }
+        guard let local = try read(query()) else {
+            return nil
+        }
+        if (try? add(local)) != nil {
+            SecItemDelete(query() as CFDictionary)
+        }
+        return local
+    }
+
+    private func read(_ query: [String: Any]) throws -> Credentials? {
         var query = query
         query[kSecReturnData as String] = true
         var result: AnyObject?
@@ -62,15 +83,25 @@ public struct KeychainStore: CredentialStore {
     }
 
     public func save(_ credentials: Credentials?) throws {
-        let deleted = SecItemDelete(query as CFDictionary)
+        let existing = synchronizable ? query(synchronizable: kSecAttrSynchronizableAny) : query()
+        let deleted = SecItemDelete(existing as CFDictionary)
         guard deleted == errSecSuccess || deleted == errSecItemNotFound else {
             throw KeychainError(status: deleted)
         }
         guard let credentials else { return }
-        var item = query
-        item[kSecValueData as String] = try JSONEncoder().encode(credentials)
+        try add(credentials)
+    }
+
+    private func add(_ credentials: Credentials) throws {
+        let target = synchronizable ? query(synchronizable: true) : query()
+        let data = try JSONEncoder().encode(credentials)
+        var item = target
+        item[kSecValueData as String] = data
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let status = SecItemAdd(item as CFDictionary, nil)
+        var status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(target as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        }
         guard status == errSecSuccess else {
             throw KeychainError(status: status)
         }
@@ -111,10 +142,15 @@ actor Session {
     }
 
     func credentials() throws -> Credentials? {
-        if !loaded {
-            cached = try store.load()
-            loaded = true
+        if !loaded || cached == nil {
+            return try reload()
         }
+        return cached
+    }
+
+    private func reload() throws -> Credentials? {
+        cached = try store.load()
+        loaded = true
         return cached
     }
 
@@ -140,14 +176,27 @@ actor Session {
         if let refreshing {
             return try await refreshing.value
         }
-        let task = Task { [refresher] in try await refresher(current.refreshToken) }
+        guard let stored = try reload() else { return nil }
+        if stored.accessToken != rejected {
+            return stored
+        }
+        let task = Task { try await rotate(stored) }
         refreshing = task
         defer { refreshing = nil }
+        return try await task.value
+    }
+
+    private func rotate(_ stale: Credentials) async throws -> Credentials {
         do {
-            let fresh = try await task.value
-            try set(fresh)
+            let fresh = try await refresher(stale.refreshToken)
+            cached = fresh
+            loaded = true
+            try store.save(fresh)
             return fresh
         } catch TethrError.notSignedIn {
+            if let newer = try reload(), newer.refreshToken != stale.refreshToken {
+                return newer
+            }
             try set(nil)
             throw TethrError.notSignedIn
         }

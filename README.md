@@ -28,7 +28,7 @@ On iPhone, iPad and Mac, open a browser sheet. Register the redirect address wit
 let profile = try await tethr.signIn(redirectURI: URL(string: "myplayer://tethr")!, presentingFrom: window)
 ```
 
-Each connection logs to one profile, chosen by the person approving it. Tokens live in the Keychain and refresh by themselves. Pass `KeychainStore(accessGroup:)` to share them with an extension, or your own `CredentialStore`.
+Each connection logs to one profile, chosen by the person approving it. Tokens live in the Keychain and refresh by themselves. Pass `KeychainStore(accessGroup:)` to share them with an extension, `KeychainStore(synchronizable: true)` to keep someone signed in on their other Apple devices through iCloud Keychain, or your own `CredentialStore`.
 
 ## Logging what's played
 

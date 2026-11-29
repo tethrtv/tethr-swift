@@ -41,7 +41,7 @@ public final class Tethr: Sendable {
     }
 
     public func signOut() async throws {
-        if let credentials = try await session.credentials() {
+        if let credentials = try? await session.credentials() {
             _ = try? await unwrapping {
                 try await oauth.revokeToken(body: .json(.init(token: credentials.accessToken, clientId: clientID)))
             }
