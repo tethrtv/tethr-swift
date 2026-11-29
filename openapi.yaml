@@ -959,7 +959,7 @@ paths:
     post:
       operationId: copyAutoList
       summary: Keep a copy as a list of your own
-      description: Makes a private list with the same name and the first 1,000 items in the same order. The copy doesn't change after that, and you can edit and share it like any other list.
+      description: Makes a private list with the same name and the first 10,000 items in the same order. The copy doesn't change after that, and you can edit and share it like any other list.
       security:
         - session: []
         - bearer: []
@@ -1447,7 +1447,7 @@ paths:
     post:
       operationId: addToList
       summary: Add to a list
-      description: A list holds up to 1,000 items. Unlike the watchlist, watching something leaves it on the list.
+      description: A list holds up to 10,000 items. Unlike the watchlist, watching something leaves it on the list.
       security:
         - session: []
         - bearer: []
@@ -3387,6 +3387,10 @@ components:
         runtime_minutes:
           type: integer
           description: From Wikidata. For a show, roughly how long an episode runs.
+        released:
+          type: string
+          format: date
+          description: A film's first release date, from Wikidata, when it's known to the day.
     Season:
       type: object
       required: [ids, number]
@@ -3523,6 +3527,13 @@ components:
                 type: string
                 format: date-time
                 description: Left out, it's now.
+              precision:
+                type: string
+                enum: [time, day, none]
+                description: How much of `watched_at` is known, `time` if left out. With `day` only its date in UTC is kept. With `none` the date isn't known and `watched_at` is ignored.
+              released:
+                type: boolean
+                description: Log it on the day it came out instead of `watched_at`, using a film's release date or each episode's first air date. Anything without a known date is logged with precision `none`.
     NewListings:
       type: object
       required: [items]
@@ -3549,6 +3560,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ItemRef'
+        ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: The IDs of any watches this added, which can be removed again through `DELETE /v1/history/{id}`.
     ResumePoint:
       type: object
       required: [id, progress, paused_at, item]
@@ -4438,7 +4455,7 @@ components:
           type: string
     TitleRating:
       type: object
-      description: Your rating of the film or show itself.
+      description: Your own rating, out of 10.
       required: [id, rating, rated_at]
       properties:
         id:
@@ -4479,6 +4496,8 @@ components:
           $ref: '#/components/schemas/Ids'
         number:
           type: integer
+        rating:
+          $ref: '#/components/schemas/TitleRating'
         episodes:
           type: array
           items:
@@ -4496,6 +4515,8 @@ components:
             $ref: '#/components/schemas/Play'
         resume:
           $ref: '#/components/schemas/Resume'
+        rating:
+          $ref: '#/components/schemas/TitleRating'
     Play:
       type: object
       required: [id, watched_at, precision, action]
@@ -4744,7 +4765,7 @@ components:
         items:
           type: array
           maxItems: 20000
-          description: In list order. A list holds up to 1,000.
+          description: In list order. A list holds up to 10,000.
           items:
             $ref: '#/components/schemas/ImportedItem'
     MDBListKey:
@@ -4816,6 +4837,10 @@ components:
           type: integer
           format: int32
           description: The TVDB ID of the show, for a show or an episode.
+        imdb:
+          type: string
+          maxLength: 20
+          description: The IMDb ID, like `tt0100404`.
         season:
           type: integer
           format: int32
