@@ -390,6 +390,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Title/runtime_minutes`.
             internal var runtimeMinutes: Swift.Int?
+            /// A film's first release date, from Wikidata, when it's known to the day.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Title/released`.
+            internal var released: Swift.String?
             /// Creates a new `Title`.
             ///
             /// - Parameters:
@@ -399,13 +403,15 @@ extension Components {
             ///   - originalName: The title in its original language, from Wikidata.
             ///   - year: The year of first release or broadcast, from Wikidata.
             ///   - runtimeMinutes: From Wikidata. For a show, roughly how long an episode runs.
+            ///   - released: A film's first release date, from Wikidata, when it's known to the day.
             internal init(
                 ids: Components.Schemas.Ids,
                 slug: Swift.String? = nil,
                 name: Swift.String? = nil,
                 originalName: Swift.String? = nil,
                 year: Swift.Int? = nil,
-                runtimeMinutes: Swift.Int? = nil
+                runtimeMinutes: Swift.Int? = nil,
+                released: Swift.String? = nil
             ) {
                 self.ids = ids
                 self.slug = slug
@@ -413,6 +419,7 @@ extension Components {
                 self.originalName = originalName
                 self.year = year
                 self.runtimeMinutes = runtimeMinutes
+                self.released = released
             }
             internal enum CodingKeys: String, CodingKey {
                 case ids
@@ -421,6 +428,7 @@ extension Components {
                 case originalName = "original_name"
                 case year
                 case runtimeMinutes = "runtime_minutes"
+                case released
             }
         }
         /// - Remark: Generated from `#/components/schemas/Season`.
@@ -746,21 +754,45 @@ extension Components {
                 ///
                 /// - Remark: Generated from `#/components/schemas/NewWatches/ItemsPayload/watched_at`.
                 internal var watchedAt: Foundation.Date?
+                /// How much of `watched_at` is known, `time` if left out. With `day` only its date in UTC is kept. With `none` the date isn't known and `watched_at` is ignored.
+                ///
+                /// - Remark: Generated from `#/components/schemas/NewWatches/ItemsPayload/precision`.
+                internal enum PrecisionPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case time = "time"
+                    case day = "day"
+                    case none = "none"
+                }
+                /// How much of `watched_at` is known, `time` if left out. With `day` only its date in UTC is kept. With `none` the date isn't known and `watched_at` is ignored.
+                ///
+                /// - Remark: Generated from `#/components/schemas/NewWatches/ItemsPayload/precision`.
+                internal var precision: Components.Schemas.NewWatches.ItemsPayloadPayload.PrecisionPayload?
+                /// Log it on the day it came out instead of `watched_at`, using a film's release date or each episode's first air date. Anything without a known date is logged with precision `none`.
+                ///
+                /// - Remark: Generated from `#/components/schemas/NewWatches/ItemsPayload/released`.
+                internal var released: Swift.Bool?
                 /// Creates a new `ItemsPayloadPayload`.
                 ///
                 /// - Parameters:
                 ///   - item:
                 ///   - watchedAt: Left out, it's now.
+                ///   - precision: How much of `watched_at` is known, `time` if left out. With `day` only its date in UTC is kept. With `none` the date isn't known and `watched_at` is ignored.
+                ///   - released: Log it on the day it came out instead of `watched_at`, using a film's release date or each episode's first air date. Anything without a known date is logged with precision `none`.
                 internal init(
                     item: Components.Schemas.ItemRef,
-                    watchedAt: Foundation.Date? = nil
+                    watchedAt: Foundation.Date? = nil,
+                    precision: Components.Schemas.NewWatches.ItemsPayloadPayload.PrecisionPayload? = nil,
+                    released: Swift.Bool? = nil
                 ) {
                     self.item = item
                     self.watchedAt = watchedAt
+                    self.precision = precision
+                    self.released = released
                 }
                 internal enum CodingKeys: String, CodingKey {
                     case item
                     case watchedAt = "watched_at"
+                    case precision
+                    case released
                 }
             }
             /// - Remark: Generated from `#/components/schemas/NewWatches/items`.
@@ -826,25 +858,33 @@ extension Components {
             internal var existing: Swift.Int
             /// - Remark: Generated from `#/components/schemas/SyncResult/not_found`.
             internal var notFound: [Components.Schemas.ItemRef]
+            /// The IDs of any watches this added, which can be removed again through `DELETE /v1/history/{id}`.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SyncResult/ids`.
+            internal var ids: [Swift.Int64]?
             /// Creates a new `SyncResult`.
             ///
             /// - Parameters:
             ///   - added:
             ///   - existing:
             ///   - notFound:
+            ///   - ids: The IDs of any watches this added, which can be removed again through `DELETE /v1/history/{id}`.
             internal init(
                 added: Swift.Int,
                 existing: Swift.Int,
-                notFound: [Components.Schemas.ItemRef]
+                notFound: [Components.Schemas.ItemRef],
+                ids: [Swift.Int64]? = nil
             ) {
                 self.added = added
                 self.existing = existing
                 self.notFound = notFound
+                self.ids = ids
             }
             internal enum CodingKeys: String, CodingKey {
                 case added
                 case existing
                 case notFound = "not_found"
+                case ids
             }
         }
         /// - Remark: Generated from `#/components/schemas/ResumePoint`.
@@ -1865,7 +1905,7 @@ extension Components {
                 case name
             }
         }
-        /// Your rating of the film or show itself.
+        /// Your own rating, out of 10.
         ///
         /// - Remark: Generated from `#/components/schemas/TitleRating`.
         internal struct TitleRating: Codable, Hashable, Sendable {
@@ -1952,6 +1992,8 @@ extension Components {
             internal var ids: Components.Schemas.Ids?
             /// - Remark: Generated from `#/components/schemas/SeasonDetail/number`.
             internal var number: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/SeasonDetail/rating`.
+            internal var rating: Components.Schemas.TitleRating?
             /// - Remark: Generated from `#/components/schemas/SeasonDetail/episodes`.
             internal var episodes: [Components.Schemas.EpisodeDetail]
             /// Creates a new `SeasonDetail`.
@@ -1959,19 +2001,23 @@ extension Components {
             /// - Parameters:
             ///   - ids:
             ///   - number:
+            ///   - rating:
             ///   - episodes:
             internal init(
                 ids: Components.Schemas.Ids? = nil,
                 number: Swift.Int,
+                rating: Components.Schemas.TitleRating? = nil,
                 episodes: [Components.Schemas.EpisodeDetail]
             ) {
                 self.ids = ids
                 self.number = number
+                self.rating = rating
                 self.episodes = episodes
             }
             internal enum CodingKeys: String, CodingKey {
                 case ids
                 case number
+                case rating
                 case episodes
             }
         }
@@ -1985,25 +2031,31 @@ extension Components {
             internal var watches: [Components.Schemas.Play]
             /// - Remark: Generated from `#/components/schemas/EpisodeDetail/resume`.
             internal var resume: Components.Schemas.Resume?
+            /// - Remark: Generated from `#/components/schemas/EpisodeDetail/rating`.
+            internal var rating: Components.Schemas.TitleRating?
             /// Creates a new `EpisodeDetail`.
             ///
             /// - Parameters:
             ///   - episode:
             ///   - watches: Newest first.
             ///   - resume:
+            ///   - rating:
             internal init(
                 episode: Components.Schemas.Episode,
                 watches: [Components.Schemas.Play],
-                resume: Components.Schemas.Resume? = nil
+                resume: Components.Schemas.Resume? = nil,
+                rating: Components.Schemas.TitleRating? = nil
             ) {
                 self.episode = episode
                 self.watches = watches
                 self.resume = resume
+                self.rating = rating
             }
             internal enum CodingKeys: String, CodingKey {
                 case episode
                 case watches
                 case resume
+                case rating
             }
         }
         /// - Remark: Generated from `#/components/schemas/Play`.
